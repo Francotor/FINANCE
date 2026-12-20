@@ -82,7 +82,7 @@ const INT='Traspaso interno';
 let cfg=Object.assign({url:'',token:'',p1:'Franco',p2:'Pareja',me:'',topes:{},minl:30000},LS('cfg')||{});
 (function(){if(location.hash.indexOf('#cfg=')===0){try{const c=JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5)))));Object.assign(cfg,c,{me:''});SV('cfg',cfg)}catch(e){}history.replaceState(null,'',location.pathname)}})();
 let movs=LS('movs')||[],queue=LS('queue')||[];
-let view='in',ym=today().slice(0,7);
+let view='in',ym=today().slice(0,7),rsc=cfg.me||'all';
 let form={tipo:'G',cat:'',quien:cfg.me,ambito:'C',medio:'B',fecha:today(),monto:'',nota:''};
 let cart={rows:[],hdr:0,map:{},res:null};
 let creds=LS('creds')||[],pay=null,credForm=null,bver=LS('bver')||1;
@@ -134,7 +134,7 @@ function movRow(m,del){
   const g=m.tipo==='G';
   return '<div class="row"><div><div>'+esc(m.cat)+(m.nota?' · '+esc(m.nota):'')+'</div><div class="mut">'+dm(m.fecha)+' · '+esc(m.quien)+' · '+(m.ambito==='C'?'compartido':'personal')+' · '+(m.medio==='E'?'efectivo':'banco')+(m.cartola?' · ✓ cartola':'')+'</div></div>'
    +'<div style="text-align:right"><div class="'+(g?'neg':'pos')+'">'+(g?'-':'+')+clp(Number(m.monto))+'</div>'
-   +(del?'<button class="chip" style="padding:2px 8px;font-size:12px" data-a="del" data-id="'+esc(m.id)+'">borrar</button>':'')+'</div></div>';
+   +(del?'<button class="chip" style="padding:2px 8px;font-size:12px" data-a="fec" data-id="'+esc(m.id)+'">fecha</button> <button class="chip" style="padding:2px 8px;font-size:12px" data-a="del" data-id="'+esc(m.id)+'">borrar</button>':'')+'</div></div>';
 }
 function monthBar(){
   const lbl=new Date(ym+'-01T12:00:00').toLocaleDateString('es-CL',{month:'long',year:'numeric'});
@@ -157,22 +157,21 @@ function vIn(){
 }
 
 function vRs(){
-  const L=movs.filter(m=>String(m.fecha).startsWith(ym)&&m.cat!==INT);
+  if(rsc!=='all'&&rsc!==cfg.p1&&rsc!==cfg.p2)rsc='all';
+  const L=movs.filter(m=>String(m.fecha).startsWith(ym)&&m.cat!==INT&&(rsc==='all'||m.quien===rsc));
   const sum=a=>a.reduce((s,m)=>s+Number(m.monto),0);
   const I=L.filter(m=>m.tipo==='I'),G=L.filter(m=>m.tipo==='G');
   const ti=sum(I),tg=sum(G);
   const per=p=>{const i=sum(I.filter(m=>m.quien===p)),g=sum(G.filter(m=>m.quien===p));
     return '<div class="card"><b>'+esc(p)+'</b><div class="row"><span>Ingresos</span><span class="pos">'+clp(i)+'</span></div><div class="row"><span>Gastos pagados</span><span class="neg">'+clp(g)+'</span></div><div class="row"><span>Diferencia</span><b>'+clp(i-g)+'</b></div></div>'};
   const sc=G.filter(m=>m.ambito==='C');
-  const c1=sum(sc.filter(m=>m.quien===cfg.p1)),c2=sum(sc.filter(m=>m.quien===cfg.p2)),d=(c1-c2)/2;
-  const aj=!sc.length?'':Math.abs(d)<1?'Parejos en lo compartido.':d>0?esc(cfg.p2)+' le debe '+clp(d)+' a '+esc(cfg.p1):esc(cfg.p1)+' le debe '+clp(-d)+' a '+esc(cfg.p2);
   const bc={};G.forEach(m=>bc[m.cat]=(bc[m.cat]||0)+Number(m.monto));
   const cats=Object.entries(bc).sort((a,b)=>b[1]-a[1]);const mx=cats.length?cats[0][1]:1;
   const ef=sum(G.filter(m=>m.medio==='E'));
-  return monthBar()+presCard()
+  return monthBar()+scopeBar()+presCard()
   +'<div class="card"><div class="row"><span>Ingresos</span><span class="big pos">'+clp(ti)+'</span></div><div class="row"><span>Gastos</span><span class="big neg">'+clp(tg)+'</span></div><div class="row"><span>Saldo del mes</span><span class="big '+(ti-tg<0?'neg':'pos')+'">'+clp(ti-tg)+'</span></div></div>'
-  +credMes()+chartMeses()+donut(cats,tg)+per(cfg.p1)+per(cfg.p2)
-  +(aj?'<div class="card"><b>Compartido</b><div class="row"><span>Total compartido</span><span>'+clp(sum(sc))+'</span></div><div class="mut" style="margin-top:6px">'+aj+' (supone mitad y mitad)</div></div>':'')
+  +credMes()+chartMeses()+donut(cats,tg)+(rsc==='all'||rsc===cfg.p1?per(cfg.p1):'')+(rsc==='all'||rsc===cfg.p2?per(cfg.p2):'')
+  +(rsc==='all'&&sc.length?'<div class="card"><b>Compartido</b><div class="row"><span>Total compartido</span><span>'+clp(sum(sc))+'</span></div></div>':'')
   +'<div class="card"><b>Por medio</b><div class="row"><span>Efectivo</span><span>'+clp(ef)+'</span></div><div class="row"><span>Banco / tarjeta</span><span>'+clp(tg-ef)+'</span></div></div>';
 }
 
@@ -208,7 +207,7 @@ function vCt(){
       h+='<button class="btn" data-a="addn">Agregar las '+r.nuevas.length+'</button></div>';
     }
     if(r.huer.length)h+='<div class="card"><b>Anotados como banco y no aparecen ('+r.huer.length+')</b><div class="mut">Revisa: monto distinto, fecha lejana, o en realidad fue efectivo.</div>'
-      +r.huer.map(m=>movRow(m,false)+'<div style="display:flex;gap:6px;margin-bottom:6px"><button class="chip" data-a="toE" data-id="'+esc(m.id)+'">Fue efectivo</button><button class="chip" data-a="delH" data-id="'+esc(m.id)+'">Borrar</button></div>').join('')+'</div>';
+      +r.huer.map(m=>movRow(m,false)+'<div style="display:flex;gap:6px;margin-bottom:6px"><button class="chip" data-a="toE" data-id="'+esc(m.id)+'">Fue efectivo</button><button class="chip" data-a="fec" data-id="'+esc(m.id)+'">Cambiar fecha</button><button class="chip" data-a="delH" data-id="'+esc(m.id)+'">Borrar</button></div>').join('')+'</div>';
   }
   return h;
 }
@@ -244,6 +243,13 @@ const act={
     const vv=form.tipo==='G'?veredicto(monto,form.cat,form.fecha):null;
     addMovs([{id:uid(),fecha:form.fecha,tipo:form.tipo,monto,cat:form.cat,quien:form.quien,ambito:form.ambito,medio:form.medio,nota:form.nota.trim(),cartola:'',ts:new Date().toISOString()}]);
     form.monto='';form.nota='';form.cat='';toast(vv&&vv.n>=2?'Guardado. '+vv.t:'Guardado',vv&&vv.n>=2?4500:2000);render();
+  },
+  rsset:d=>{rsc=d.v;render()},
+  fec:d=>{
+    const m=movs.find(x=>x.id===d.id);if(!m)return;
+    const v=(prompt('Nueva fecha (AAAA-MM-DD)',m.fecha)||'').trim();if(!v)return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(v)||isNaN(new Date(v+'T12:00:00')))return toast('Fecha inválida');
+    updMov(d.id,{fecha:v});if(cart.res)cart.res=null;toast('Fecha cambiada');render();
   },
   mes:d=>{let y=+ym.slice(0,4),m=+ym.slice(5)+Number(d.d);if(m<1){m=12;y--}if(m>12){m=1;y++}ym=y+'-'+p2(m);render()},
   del:d=>{if(confirm('¿Borrar este movimiento?')){delMov(d.id);render()}},
@@ -340,7 +346,7 @@ const act={
   },
   cfgsave:()=>{
     cfg.url=$('#c_url').value.trim();cfg.token=$('#c_tok').value.trim();cfg.p1=$('#c_p1').value.trim()||'Persona 1';cfg.p2=$('#c_p2').value.trim()||'Persona 2';cfg.me=$('#c_me').value;
-    SV('cfg',cfg);form.quien=cfg.me;toast('Guardado');updStat();pull();render();
+    SV('cfg',cfg);form.quien=cfg.me;rsc=cfg.me||'all';toast('Guardado');updStat();pull();render();
   },
   cfgtest:async()=>{
     cfg.url=$('#c_url').value.trim();cfg.token=$('#c_tok').value.trim();
@@ -420,7 +426,7 @@ function cuotasDe(c){
 function nextMonths(n){const out=[];let y=+today().slice(0,4),m=+today().slice(5,7);for(let i=0;i<n;i++){out.push(y+'-'+p2(m));m++;if(m>12){m=1;y++}}return out}
 function credMes(){
   let tot=0,pag=0,n=0;
-  creds.forEach(c=>cuotasDe(c).forEach(x=>{if(x.fecha.startsWith(ym)){n++;tot+=c.cuota;if(x.pagada)pag+=c.cuota}}));
+  creds.forEach(c=>{if(rsc!=='all'&&c.quien!==rsc)return;cuotasDe(c).forEach(x=>{if(x.fecha.startsWith(ym)){n++;tot+=c.cuota;if(x.pagada)pag+=c.cuota}})});
   if(!n)return '';
   return '<div class="card"><b>Gastos fijos del mes</b><div class="row"><span>Total del mes</span><span>'+clp(tot)+'</span></div><div class="row"><span>Ya pagado</span><span class="pos">'+clp(pag)+'</span></div><div class="row"><span>Pendiente</span><span class="neg">'+clp(tot-pag)+'</span></div></div>';
 }
@@ -504,7 +510,7 @@ function compact(v){return v>=1e6?(v/1e6).toFixed(1).replace('.',',').replace(',
 function lastMonths(n){const out=[];let y=+ym.slice(0,4),m=+ym.slice(5);for(let i=0;i<n;i++){out.unshift(y+'-'+p2(m));m--;if(m<1){m=12;y--}}return out}
 function chartMeses(){
   const ms=lastMonths(6);
-  const data=ms.map(k=>{let i=0,g=0;movs.forEach(m=>{if(String(m.fecha).startsWith(k)&&m.cat!==INT){if(m.tipo==='I')i+=Number(m.monto);else g+=Number(m.monto)}});return {k:k,i:i,g:g}});
+  const data=ms.map(k=>{let i=0,g=0;movs.forEach(m=>{if((rsc==='all'||m.quien===rsc)&&String(m.fecha).startsWith(k)&&m.cat!==INT){if(m.tipo==='I')i+=Number(m.monto);else g+=Number(m.monto)}});return {k:k,i:i,g:g}});
   if(!data.some(d=>d.i||d.g))return '<div class="card"><b>Ingresos vs gastos</b><div class="mut">Aún no hay movimientos en estos meses.</div></div>';
   const W=320,H=180,pt=14,pb=22,gw=W/6,bw=16,ph=H-pt-pb,mx=Math.max.apply(null,data.map(d=>Math.max(d.i,d.g)));
   let s='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;display:block"><line x1="0" x2="'+W+'" y1="'+(H-pb)+'" y2="'+(H-pb)+'" style="stroke:var(--bd)"/>';
@@ -667,7 +673,12 @@ function libreBar(){
   const col=P.libre<0?'var(--red)':P.libre<(cfg.minl||0)?'#d97706':'var(--grn)';
   return '<div class="card" style="padding:10px 14px"><div class="row" style="border:0;padding:0"><span>Libre este mes</span><b style="color:'+col+'">'+clp(P.libre)+'</b></div></div>';
 }
+function scopeBar(){
+  const o=[['all','Los dos'],[cfg.p1,cfg.p1],[cfg.p2,cfg.p2]];
+  return '<div class="chips" style="margin-bottom:12px">'+o.map(x=>'<button class="chip '+(rsc===x[0]?'on':'')+'" data-a="rsset" data-v="'+esc(x[0])+'">'+esc(x[1])+'</button>').join('')+'</div>';
+}
 function presCard(){
+  if(rsc!==cfg.me)return '';
   const P=presu(ym);
   if(!P.ing&&!P.rows.length)return '';
   const cl=P.libre<0?'var(--red)':P.libre<(cfg.minl||0)?'#d97706':'var(--grn)';
