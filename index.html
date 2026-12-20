@@ -43,6 +43,10 @@ nav button.on{color:var(--pri);font-weight:700}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .track{height:8px;border-radius:4px;background:var(--bd);overflow:hidden}
 .track>div{height:100%;background:var(--pri);border-radius:4px}
+.vd{border-radius:12px;padding:12px;margin-top:12px;font-size:14px}
+.vd b{display:block;font-size:15px;margin-bottom:2px}
+.v0{background:var(--bd);color:var(--tx)}.v1{background:#dcfce7;color:#14532d}.v2{background:#fef3c7;color:#78350f}.v3{background:#fee2e2;color:#7f1d1d}
+.toast{max-width:90vw;text-align:center;border-radius:16px}
 </style>
 </head>
 <body>
@@ -75,7 +79,7 @@ const CG=['Supermercado','Cuentas básicas','Arriendo/Dividendo','Transporte','C
 const CI=['Sueldo','Retiro empresa','Honorarios','Ventas extra','Traspaso interno','Otros'];
 const INT='Traspaso interno';
 
-let cfg=Object.assign({url:'',token:'',p1:'Franco',p2:'Pareja',me:''},LS('cfg')||{});
+let cfg=Object.assign({url:'',token:'',p1:'Franco',p2:'Pareja',me:'',topes:{},minl:30000},LS('cfg')||{});
 (function(){if(location.hash.indexOf('#cfg=')===0){try{const c=JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5)))));Object.assign(cfg,c,{me:''});SV('cfg',cfg)}catch(e){}history.replaceState(null,'',location.pathname)}})();
 let movs=LS('movs')||[],queue=LS('queue')||[];
 let view='in',ym=today().slice(0,7);
@@ -83,7 +87,7 @@ let form={tipo:'G',cat:'',quien:cfg.me,ambito:'C',medio:'B',fecha:today(),monto:
 let cart={rows:[],hdr:0,map:{},res:null};
 let creds=LS('creds')||[],pay=null,credForm=null,bver=LS('bver')||1;
 
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2000)}
+function toast(t,ms){const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),ms||2000)}
 
 /* ---------- sincronización ---------- */
 async function api(body){
@@ -140,7 +144,7 @@ function monthBar(){
 function vIn(){
   const cats=form.tipo==='G'?CG:CI;
   const rec=movs.slice().sort((a,b)=>String(b.ts).localeCompare(String(a.ts))).slice(0,5);
-  return '<div class="card">'+chips('tipo',[['G','Gasto'],['I','Ingreso']],form.tipo)
+  return libreBar()+'<div class="card">'+chips('tipo',[['G','Gasto'],['I','Ingreso']],form.tipo)
   +'<div class="lbl">Monto (CLP)</div><input id="amt" class="amt" inputmode="numeric" placeholder="$ 0" autocomplete="off" value="'+esc(form.monto)+'"><div id="amtp" class="mut" style="text-align:center;min-height:20px;margin-top:4px">'+prev(form.monto)+'</div>'
   +'<div class="lbl">Categoría</div>'+chips('cat',cats,form.cat)
   +'<div class="lbl">'+(form.tipo==='G'?'Quién pagó':'Quién recibió')+'</div>'+chips('quien',[cfg.p1,cfg.p2],form.quien)
@@ -148,7 +152,7 @@ function vIn(){
   +'<div class="lbl">Medio</div>'+chips('medio',[['B','Banco / tarjeta'],['E','Efectivo']],form.medio)
   +'<div class="lbl">Fecha</div><input id="fec" type="date" value="'+form.fecha+'">'
   +'<div class="lbl">Nota (opcional)</div><input id="nota" value="'+esc(form.nota)+'" placeholder="ej: feria, bencina">'
-  +'<button class="btn" data-a="save">Guardar</button></div>'
+  +'<div id="vd">'+vdHtml()+'</div><button class="btn" data-a="save">Guardar</button></div>'
   +(rec.length?'<div class="card"><b>Últimos</b>'+rec.map(m=>movRow(m,false)).join('')+'</div>':'');
 }
 
@@ -165,7 +169,7 @@ function vRs(){
   const bc={};G.forEach(m=>bc[m.cat]=(bc[m.cat]||0)+Number(m.monto));
   const cats=Object.entries(bc).sort((a,b)=>b[1]-a[1]);const mx=cats.length?cats[0][1]:1;
   const ef=sum(G.filter(m=>m.medio==='E'));
-  return monthBar()
+  return monthBar()+presCard()
   +'<div class="card"><div class="row"><span>Ingresos</span><span class="big pos">'+clp(ti)+'</span></div><div class="row"><span>Gastos</span><span class="big neg">'+clp(tg)+'</span></div><div class="row"><span>Saldo del mes</span><span class="big '+(ti-tg<0?'neg':'pos')+'">'+clp(ti-tg)+'</span></div></div>'
   +credMes()+chartMeses()+donut(cats,tg)+per(cfg.p1)+per(cfg.p2)
   +(aj?'<div class="card"><b>Compartido</b><div class="row"><span>Total compartido</span><span>'+clp(sum(sc))+'</span></div><div class="mut" style="margin-top:6px">'+aj+' (supone mitad y mitad)</div></div>':'')
@@ -219,7 +223,11 @@ function vAj(){
   +'<button class="btn" data-a="cfgsave">Guardar</button>'
   +'<button class="btn sec" data-a="cfgtest">Probar conexión</button>'
   +'<button class="btn sec" data-a="cfgshare">Copiar enlace para mi pareja</button></div>'
-  +'<div class="card mut">El enlace para tu pareja contiene el token: envíalo solo por un canal privado.</div>';
+  +'<div class="card mut">El enlace para tu pareja contiene el token: envíalo solo por un canal privado.</div>'
+  +'<div class="card"><b>Topes mensuales</b><div class="mut">Cuánto puedes gastar al mes en cada categoría. Cuentan solo lo que pagas tú ('+esc(cfg.me||'todos')+'). Vacío = sin tope. Se guardan en este teléfono: cada uno define los suyos.</div>'
+  +CG.filter(c=>c!==INT&&c!=='Créditos/Cuotas'&&c!=='Suscripciones').map(c=>'<div class="lbl">'+esc(c)+'</div><input class="tp" data-c="'+esc(c)+'" inputmode="numeric" placeholder="sin tope" value="'+(cfg.topes&&cfg.topes[c]?fmtMonto(cfg.topes[c]):'')+'">').join('')
+  +'<div class="lbl">Mínimo que quieres dejar libre (CLP)</div><input id="c_minl" inputmode="numeric" value="'+fmtMonto(cfg.minl)+'">'
+  +'<button class="btn" data-a="topesave">Guardar topes</button><button class="btn sec" data-a="topefr">Cargar topes sugeridos (Franco)</button></div>';
 }
 
 /* ---------- acciones ---------- */
@@ -233,8 +241,9 @@ const act={
     if(monto>=1000000&&!confirm('¿Confirmas $'+monto.toLocaleString('es-CL')+' ('+palabras(monto)+' pesos)?'))return;
     if(!form.cat)return toast('Elige categoría');
     if(!form.quien)return toast('Elige quién (o configúralo en Ajustes)');
+    const vv=form.tipo==='G'?veredicto(monto,form.cat,form.fecha):null;
     addMovs([{id:uid(),fecha:form.fecha,tipo:form.tipo,monto,cat:form.cat,quien:form.quien,ambito:form.ambito,medio:form.medio,nota:form.nota.trim(),cartola:'',ts:new Date().toISOString()}]);
-    form.monto='';form.nota='';form.cat='';toast('Guardado');render();
+    form.monto='';form.nota='';form.cat='';toast(vv&&vv.n>=2?'Guardado. '+vv.t:'Guardado',vv&&vv.n>=2?4500:2000);render();
   },
   mes:d=>{let y=+ym.slice(0,4),m=+ym.slice(5)+Number(d.d);if(m<1){m=12;y--}if(m>12){m=1;y++}ym=y+'-'+p2(m);render()},
   del:d=>{if(confirm('¿Borrar este movimiento?')){delMov(d.id);render()}},
@@ -299,6 +308,36 @@ const act={
   },
   toE:d=>{updMov(d.id,{medio:'E'});cart.res.huer=cart.res.huer.filter(m=>m.id!==d.id);render()},
   delH:d=>{if(confirm('¿Borrar?')){delMov(d.id);cart.res.huer=cart.res.huer.filter(m=>m.id!==d.id);render()}},
+  topesave:()=>{
+    const t={};document.querySelectorAll('.tp').forEach(i=>{const v=parseInt(digits(i.value),10)||0;if(v>0)t[i.dataset.c]=v});
+    cfg.topes=t;const m=$('#c_minl');cfg.minl=m?(parseInt(digits(m.value),10)||0):cfg.minl;
+    SV('cfg',cfg);toast('Topes guardados');render();
+  },
+  topefr:()=>{cfg.topes=Object.assign({},TOPES_FRANCO);cfg.minl=30000;SV('cfg',cfg);toast('Topes sugeridos cargados');render()},
+  seed:()=>{
+    if(bver<3)return toast('Primero actualiza el script de Google');
+    if(!cfg.me)return toast('Primero elige quién eres en Ajustes');
+    if(creds.length&&!confirm('Ya tienes fijos cargados. ¿Cargar el plan igual?'))return;
+    const q=cfg.me,ts=new Date().toISOString();
+    const mk=(nombre,entidad,cuota,tipo,primera,total,pag,cat)=>({id:uid(),nombre:nombre,entidad:entidad,cuota:cuota,total:tipo==='S'?0:total,primera:primera,pagadas0:tipo==='S'?0:pag,quien:q,ambito:'P',ts:ts,tipo:tipo,cada:1,cat:cat});
+    const L=[
+      mk('Crédito Santander','Santander',132628,'C','2026-06-05',40,7,'Créditos/Cuotas'),
+      mk('Crédito Banco de Chile','Banco de Chile',221521,'C','2026-11-20',48,2,'Créditos/Cuotas'),
+      mk('Tarjeta Santander (estimado enero)','Santander',77000,'C','2027-01-10',1,0,'Créditos/Cuotas'),
+      mk('Línea de crédito (solo enero)','Santander',100000,'C','2027-01-31',1,0,'Créditos/Cuotas'),
+      mk('Plan de celular','',27990,'S','2027-01-15',0,0,'Cuentas básicas'),
+      mk('Netflix','Netflix',12990,'S','2027-01-15',0,0,'Suscripciones'),
+      mk('Disney','Disney',15990,'S','2027-01-15',0,0,'Suscripciones'),
+      mk('Amazon Prime','Amazon',6490,'S','2027-01-10',0,0,'Suscripciones'),
+      mk('Crunchyroll','Crunchyroll',6490,'S','2027-01-10',0,0,'Suscripciones'),
+      mk('Meli+','Mercado Libre',2990,'S','2027-01-22',0,0,'Suscripciones'),
+      mk('Apartado vehículos (permiso, SOAP, revisión, mantención)','',57833,'S','2027-01-31',0,0,'Transporte')
+    ];
+    L.forEach(c=>{creds.push(c);enqueue({action:'credSave',cred:c})});
+    SV('creds',creds);
+    addMovs([{id:uid(),fecha:'2027-01-01',tipo:'I',monto:1200000,cat:'Sueldo',quien:q,ambito:'P',medio:'B',nota:'Sueldo de diciembre',cartola:'',ts:ts}]);
+    ym='2027-01';view='rs';toast('Plan de enero 2027 cargado');render();
+  },
   cfgsave:()=>{
     cfg.url=$('#c_url').value.trim();cfg.token=$('#c_tok').value.trim();cfg.p1=$('#c_p1').value.trim()||'Persona 1';cfg.p2=$('#c_p2').value.trim()||'Persona 2';cfg.me=$('#c_me').value;
     SV('cfg',cfg);form.quien=cfg.me;toast('Guardado');updStat();pull();render();
@@ -354,10 +393,10 @@ function prev(v){
 }
 document.addEventListener('input',e=>{
   const el=e.target;
-  if(el.id==='payamt'||el.id==='cr_cuota'){el.value=fmtMonto(el.value);return}
+  if(el.id==='payamt'||el.id==='cr_cuota'||el.id==='c_minl'||el.classList.contains('tp')){el.value=fmtMonto(el.value);return}
   if(el.id!=='amt')return;
   el.value=fmtMonto(el.value);form.monto=el.value;
-  const p=$('#amtp');if(p)p.textContent=prev(el.value);
+  const p=$('#amtp');if(p)p.textContent=prev(el.value);const vd=$('#vd');if(vd)vd.innerHTML=vdHtml();
 });
 
 /* ---------- créditos ---------- */
@@ -425,6 +464,7 @@ function vCr(){
     +'<button class="btn" data-a="crsave">Guardar</button><button class="btn sec" data-a="crcancel">Cancelar</button></div>';
   }
   if(!pay&&!credForm)h+='<button class="btn" style="margin:0 0 12px" data-a="crnew">+ Nuevo crédito o suscripción</button>';
+  if(!creds.length&&!credForm&&!pay)h+='<div class="card"><b>Empezar el año</b><div class="mut">Carga de una vez tus créditos, suscripciones, plan de celular, el apartado de vehículos y el sueldo de diciembre como ingreso de enero 2027. Las fechas de cobro de suscripciones son aproximadas: corrígelas con Editar.</div><button class="btn" data-a="seed">Cargar mi plan de enero 2027</button></div>';
   if(!creds.length&&!credForm)h+='<div class="card"><b>Gastos fijos</b><div class="mut">Registra cada crédito o suscripción una sola vez. La app calcula las fechas y cuánto falta; tú solo tocas el botón cuando se paga.</div></div>';
   const cr=creds.filter(c=>c.tipo!=='S'),su=creds.filter(c=>c.tipo==='S');
   if(cr.length&&su.length)h+='<div class="lbl">Créditos</div>';
@@ -585,6 +625,63 @@ function guess(l){
   if(/belmed|farmacia|cruz verde|salcobrand|ahumada/.test(d))return 'Salud';
   if(/parking|estacionamiento|peaje|uber|cabify/.test(d))return 'Transporte';
   return 'Otros';
+}
+
+/* ---------- presupuesto ---------- */
+const TOPES_FRANCO={'Supermercado':250000,'Combustible':130000,'Ocio':60000,'Otros':60000};
+const mine=m=>!cfg.me||m.quien===cfg.me;
+function presu(k){
+  const sum=a=>a.reduce((s,m)=>s+Number(m.monto),0);
+  const L=movs.filter(m=>String(m.fecha).startsWith(k)&&m.cat!==INT&&mine(m));
+  const ing=sum(L.filter(m=>m.tipo==='I'));
+  let fijos=0;
+  creds.forEach(c=>{if(cfg.me&&c.quien!==cfg.me)return;cuotasDe(c).forEach(x=>{if(x.fecha.startsWith(k))fijos+=Number(c.cuota)})});
+  const gc={};
+  L.filter(m=>m.tipo==='G'&&!m.credito).forEach(m=>gc[m.cat]=(gc[m.cat]||0)+Number(m.monto));
+  const T=cfg.topes||{},rows=[];let res=0,otros=0;
+  Object.keys(T).forEach(c=>{if(!(T[c]>0))return;const g=gc[c]||0;res+=Math.max(T[c],g);rows.push({cat:c,tope:T[c],gast:g})});
+  Object.keys(gc).forEach(c=>{if(!(T[c]>0))otros+=gc[c]});
+  return {ing:ing,fijos:fijos,rows:rows,res:res,otros:otros,libre:ing-fijos-res-otros};
+}
+function veredicto(monto,cat,fecha){
+  const P=presu(String(fecha).slice(0,7));
+  if(!P.ing)return {n:0,t:'⬜ Sin sueldo registrado en ese mes',d:'Anota el ingreso del mes (categoría Sueldo) para que el aviso funcione.'};
+  const T=Number((cfg.topes||{})[cat])||0,r=P.rows.find(x=>x.cat===cat),resta=T?T-(r?r.gast:0):0;
+  const extra=T?Math.max(0,monto-Math.max(0,resta)):monto,libre=P.libre-extra,rd=T?resta-monto:null;
+  const dt='Libre del mes después: '+clp(libre)+(T?' · En '+cat+' te quedarían '+clp(rd):'');
+  if(libre<0)return {n:3,t:'🔴 NO: te sales del presupuesto',d:'Te faltarían '+clp(-libre)+' este mes. '+dt};
+  if(T&&rd<0)return {n:2,t:'🟡 CUIDADO: te pasas del tope de '+cat,d:'Excedes el tope por '+clp(-rd)+'. '+dt};
+  if(libre<(cfg.minl||0)||(T&&rd<0.25*T))return {n:2,t:'🟡 CUIDADO: te deja muy ajustado',d:dt};
+  return {n:1,t:'🟢 SÍ: cabe en tu presupuesto',d:dt};
+}
+function vdHtml(){
+  if(form.tipo!=='G')return '';
+  const monto=parseInt(digits(form.monto),10)||0;
+  if(!monto||!form.cat)return '<div class="mut" style="margin-top:12px">Escribe el monto y elige categoría para ver si te alcanza.</div>';
+  const v=veredicto(monto,form.cat,form.fecha);
+  return '<div class="vd v'+v.n+'"><b>'+esc(v.t)+'</b><div>'+esc(v.d)+'</div></div>';
+}
+function libreBar(){
+  const P=presu(String(form.fecha).slice(0,7));
+  if(!P.ing)return '';
+  const col=P.libre<0?'var(--red)':P.libre<(cfg.minl||0)?'#d97706':'var(--grn)';
+  return '<div class="card" style="padding:10px 14px"><div class="row" style="border:0;padding:0"><span>Libre este mes</span><b style="color:'+col+'">'+clp(P.libre)+'</b></div></div>';
+}
+function presCard(){
+  const P=presu(ym);
+  if(!P.ing&&!P.rows.length)return '';
+  const cl=P.libre<0?'var(--red)':P.libre<(cfg.minl||0)?'#d97706':'var(--grn)';
+  let h='<div class="card"><b>Presupuesto del mes</b><div class="mut">Solo lo tuyo ('+esc(cfg.me||'todos')+'): lo que ganas, tus fijos y tus topes.</div>'
+  +'<div class="row"><span>Ingresos</span><span class="pos">'+clp(P.ing)+'</span></div>'
+  +'<div class="row"><span>Fijos del mes</span><span class="neg">'+clp(P.fijos)+'</span></div>'
+  +'<div class="row"><span>Topes y otros gastos</span><span class="neg">'+clp(P.res+P.otros)+'</span></div>'
+  +'<div class="row"><span>Te queda libre</span><b class="big" style="color:'+cl+'">'+clp(P.libre)+'</b></div>';
+  if(!P.rows.length)h+='<div class="warn">Define tus topes en Ajustes para ver las barras por categoría.</div>';
+  P.rows.forEach(r=>{
+    const p=r.gast/r.tope,c=p>1?'var(--red)':p>=.75?'#d97706':'var(--grn)',q=r.tope-r.gast;
+    h+='<div style="margin-top:10px"><div class="row" style="border:0;padding:0"><span>'+esc(r.cat)+'</span><span>'+clp(r.gast)+' de '+clp(r.tope)+'</span></div><div class="track"><div style="width:'+Math.min(100,p*100).toFixed(0)+'%;background:'+c+'"></div></div><div class="mut">'+(q>=0?'te quedan '+clp(q):'te pasaste por '+clp(-q))+'</div></div>';
+  });
+  return h+'</div>';
 }
 
 /* ---------- inicio ---------- */
